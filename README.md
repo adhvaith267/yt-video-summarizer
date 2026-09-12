@@ -149,6 +149,3 @@ yt-summarizer/
 ├── requirements.txt        # Python dependencies
 └── README.md               # Project documentation
 ```
-<div align="center">
-Built with Flask, Gemini, and Tailwind CSS
-</div>
