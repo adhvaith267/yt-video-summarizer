@@ -1,5 +1,6 @@
 import logging
 import json
+import re
 from urllib.parse import urlparse, parse_qs
 import requests
 from yt_dlp import YoutubeDL
@@ -18,10 +19,11 @@ def get_video_id(url_or_id: str) -> str | None:
         return url_or_id
     
     parsed_url = urlparse(url_or_id)
-    if 'youtube.com' in parsed_url.hostname:
+    hostname = parsed_url.hostname or ""
+    if 'youtube.com' in hostname:
         qs = parse_qs(parsed_url.query)
         return qs.get('v', [None])[0]
-    elif 'youtu.be' in parsed_url.hostname:
+    elif 'youtu.be' in hostname:
         return parsed_url.path.lstrip('/')
     
     return None
@@ -44,6 +46,7 @@ def fetch_transcript(video_url: str, language_code: str = 'en') -> str | None:
     ydl_opts = {
         'skip_download': True,
         'writesubtitles': True,
+        'writeautomaticsub': True,
         'subtitleslangs': [language_code],
         'subtitlesformat': 'vtt/json3',
         'quiet': True,
@@ -57,6 +60,9 @@ def fetch_transcript(video_url: str, language_code: str = 'en') -> str | None:
                 logging.warning(f"No subtitles found for language '{language_code}'")
                 return None
 
+            if language_code not in requested_subs:
+                logging.warning(f"Subtitles for '{language_code}' not available")
+                return None
             subtitle_url = requested_subs[language_code]['url']
             response = requests.get(subtitle_url)
             response.raise_for_status()
@@ -77,10 +83,16 @@ def fetch_transcript(video_url: str, language_code: str = 'en') -> str | None:
 def _parse_vtt_transcript(content: str) -> str:
     """Parses a VTT-formatted transcript into a clean string."""
     lines = content.splitlines()
-    text_lines = [
-        line.strip() for line in lines 
-        if line.strip() and '-->' not in line and not line.startswith(('WEBVTT', 'NOTE', 'Kind:', 'Language:'))
-    ]
+    text_lines = []
+    for line in lines:
+        line = line.strip()
+        if not line or '-->' in line or line.startswith(('WEBVTT', 'NOTE', 'Kind:', 'Language:')):
+            continue
+        # Auto-generated captions embed timing/style tags like <00:00:10.440><c>
+        line = re.sub(r'<[^>]+>', '', line).strip()
+        # Auto captions repeat each line in rolling windows; drop consecutive duplicates
+        if line and (not text_lines or text_lines[-1] != line):
+            text_lines.append(line)
     return ' '.join(text_lines)
 
 def _parse_json3_transcript(content: str) -> str | None:

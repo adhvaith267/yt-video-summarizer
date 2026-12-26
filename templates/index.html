@@ -3,520 +3,390 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>YouTube Transcript Summarizer</title>
+    <title>YouTube Video Summarizer</title>
+    <script>
+        // Apply saved theme (or system preference) before first paint to avoid a flash
+        (function () {
+            var saved = localStorage.getItem('theme');
+            var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+            document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        })();
+    </script>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
     <script>
         tailwind.config = {
-            darkMode: 'class',
             theme: {
                 extend: {
                     colors: {
-                        primary: '#8b5cf6',
-                        'primary-glow': '#a78bfa',
-                        success: '#10b981',
-                        warning: '#f59e0b',
-                        destructive: '#ef4444'
+                        paper: 'var(--paper)',
+                        card: 'var(--card)',
+                        field: 'var(--field)',
+                        ink: 'var(--ink)',
+                        muted: 'var(--muted)',
+                        line: 'var(--line)',
+                        accent: 'var(--accent)',
+                        'accent-dark': 'var(--accent-dark)'
                     },
-                    animation: {
-                        'glow': 'glow 2s ease-in-out infinite alternate',
-                        'float': 'float 3s ease-in-out infinite',
-                        'spin': 'spin 1s linear infinite'
+                    fontFamily: {
+                        sans: ['ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+                        serif: ['ui-serif', 'Georgia', 'Cambria', 'Times New Roman', 'serif']
                     }
                 }
             }
         }
     </script>
     <style>
-        @keyframes glow {
-            from { box-shadow: 0 0 20px rgba(139, 92, 246, 0.3); }
-            to { box-shadow: 0 0 40px rgba(139, 92, 246, 0.6); }
+        :root, [data-theme="light"] {
+            --paper: #f7f5f0; --card: #fffdf9; --field: #ffffff;
+            --ink: #1f2421; --muted: #6b6f69; --line: #e4e0d6;
+            --accent: #2f6b4f; --accent-dark: #245640;
+            --code: #efece3; --quote: #d8d3c4;
+            --err-bg: #fef2f2; --err-fg: #991b1b; --err-line: #fecaca;
+            color-scheme: light;
         }
-        @keyframes float {
-            0%, 100% { transform: translateY(0px); }
-            50% { transform: translateY(-10px); }
+        [data-theme="dark"] {
+            --paper: #141716; --card: #1c201e; --field: #232826;
+            --ink: #e9e7e0; --muted: #9aa097; --line: #2d332f;
+            --accent: #3d8764; --accent-dark: #4a9a75;
+            --code: #2a302c; --quote: #3a413c;
+            --err-bg: #2b1a1a; --err-fg: #f3b4b4; --err-line: #4a2828;
+            color-scheme: dark;
         }
-        body {
-            background: linear-gradient(135deg, #0f0f23 0%, #1a1a2e 50%, #16213e 100%);
+        body { background: var(--paper); color: var(--ink); transition: background-color .2s, color .2s; }
+        .msg-error { background: var(--err-bg); color: var(--err-fg); border: 1px solid var(--err-line); }
+        button:disabled { opacity: .5; cursor: not-allowed; }
+
+        /* Rendered summary */
+        .summary h1, .summary h2, .summary h3, .summary h4 {
+            font-family: ui-serif, Georgia, Cambria, serif;
+            font-weight: 600; line-height: 1.3; margin: 1.4em 0 .5em;
         }
-        .glass-effect {
-            background: rgba(255, 255, 255, 0.05);
-            backdrop-filter: blur(20px);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-        }
-        .gradient-primary {
-            background: linear-gradient(135deg, #8b5cf6, #a78bfa);
-        }
-        button:disabled {
-            background: #ccc;
-            cursor: not-allowed;
-            transform: none;
-            box-shadow: none;
-        }
-        select {
-            -webkit-appearance: none;
-            -moz-appearance: none;
-            appearance: none;
-            background-color: #ffffff; /* Explicitly set light background */
-            color: #333; /* Explicitly set dark text */
-            border: 2px solid #e1e5e9; /* Ensure border is consistent */
-            color-scheme: light; /* Hint to browser to use light-themed dropdown options */
-            background-image: url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%23667eea%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.4-5.4-12.8z%22/%3E%3C/svg%3E');
-            background-repeat: no-repeat;
-            background-position: right .7em top 50%;
-            background-size: .65em auto;
-            padding-right: 2.5em; /* Make space for the arrow */
-        }
-        select option {
-            background: white;
-            color: black;
-        }
-        textarea { 
-            min-height: 120px; 
-        }
+        .summary h1 { font-size: 1.5rem; }
+        .summary h2 { font-size: 1.25rem; }
+        .summary h3, .summary h4 { font-size: 1.1rem; }
+        .summary > :first-child { margin-top: 0; }
+        .summary p { margin: .7em 0; line-height: 1.7; }
+        .summary ul, .summary ol { margin: .7em 0; padding-left: 1.4em; }
+        .summary ul { list-style: disc; }
+        .summary ol { list-style: decimal; }
+        .summary li { margin: .35em 0; line-height: 1.65; }
+        .summary strong { font-weight: 600; }
+        .summary code { background: var(--code); padding: .1em .35em; border-radius: 4px; font-size: .9em; }
+        .summary blockquote { border-left: 3px solid var(--quote); padding-left: 1em; color: var(--muted); margin: 1em 0; }
+        .summary hr { border: 0; border-top: 1px solid var(--line); margin: 1.5em 0; }
+        .cursor::after { content: ''; display: inline-block; width: 7px; height: 1em; background: var(--accent); margin-left: 3px; vertical-align: text-bottom; animation: blink 1s steps(2) infinite; }
+        @keyframes blink { to { visibility: hidden; } }
     </style>
 </head>
-<body class="min-h-screen text-white">
-    <div class="min-h-screen py-8 px-4">
-        <div class="max-w-4xl mx-auto space-y-8">
-            <!-- Header -->
-            <div class="text-center space-y-4">
-                <div class="flex items-center justify-center gap-3 mb-4">
-                    <div class="p-3 rounded-full gradient-primary animate-glow">
-                        <svg class="h-8 w-8 text-white" fill="currentColor" viewBox="0 0 24 24">
-                            <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
-                        </svg>
-                    </div>
-                    <h1 class="text-4xl font-bold bg-gradient-to-r from-primary to-primary-glow bg-clip-text text-transparent">
-                        YouTube Transcript Summarizer
-                    </h1>
-                </div>
-                <p class="text-gray-300 text-lg max-w-2xl mx-auto">
-                    Extract transcripts from YouTube videos and generate intelligent summaries with AI
-                </p>
-            </div>
+<body class="font-sans antialiased">
+    <main class="max-w-2xl mx-auto px-5 py-14 sm:py-20">
 
-            <!-- URL Input Card -->
-            <div class="glass-effect rounded-lg p-6 shadow-lg">
-                <div class="space-y-4">
-                    <div class="flex items-center gap-2 mb-4">
-                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 21-6-6m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0z"/>
-                        </svg>
-                        <h2 class="text-xl font-semibold">Enter YouTube URL</h2>
-                    </div>
-                    <p class="text-gray-400 text-sm mb-4">Paste a YouTube URL or video ID to get started</p>
-                    <div class="flex gap-3">
-                        <input 
-                            type="text" 
-                            id="ytUrl" 
-                            placeholder="https://youtu.be/VIDEO_ID or just VIDEO_ID"
-                            class="flex-1 px-4 py-3 rounded-lg bg-white/10 border border-white/20 text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
-                        />
-                        <button 
-                            onclick="getAvailableTranscripts()" 
-                            id="getTranscriptsBtn"
-                            class="px-6 py-3 gradient-primary rounded-lg font-semibold hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300 flex items-center gap-2"
-                        >
-                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 21-6-6m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0z"/>
-                            </svg>
-                            Get Transcripts
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Loading State -->
-            <div id="loading" class="text-center py-8 hidden">
-                <div class="inline-flex items-center gap-3">
-                    <svg class="animate-spin h-6 w-6 text-primary" fill="none" viewBox="0 0 24 24">
-                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+        <!-- Header -->
+        <header class="mb-10 flex items-start justify-between gap-4">
+            <div>
+                <div class="flex items-center gap-3">
+                    <svg class="h-9 w-9 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="1" y="4" width="22" height="16" rx="4.5" fill="#ff0000"/>
+                        <path d="M10 8.7v6.6l5.7-3.3z" fill="#fff"/>
                     </svg>
-                    <span class="text-primary font-semibold">Testing available languages... This may take a moment.</span>
+                    <h1 class="font-serif text-3xl sm:text-4xl font-semibold tracking-tight">YouTube Video Summarizer</h1>
+                </div>
+                <p class="mt-2 text-muted">Paste a YouTube link and get the key points in your language.</p>
+            </div>
+            <button id="themeBtn" type="button" aria-label="Toggle dark mode" title="Toggle dark mode"
+                class="shrink-0 mt-1 p-2 rounded-lg border border-line bg-card text-muted hover:text-ink transition-colors">
+                <svg id="iconMoon" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+                <svg id="iconSun" class="h-5 w-5 hidden" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path stroke-linecap="round" d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+            </button>
+        </header>
+
+        <!-- URL input -->
+        <form id="urlForm" class="flex flex-col sm:flex-row gap-3">
+            <input
+                type="text"
+                id="ytUrl"
+                placeholder="Paste a YouTube link"
+                autocomplete="off"
+                class="flex-1 px-4 py-3 rounded-lg bg-card border border-line placeholder-muted focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent"
+            />
+            <button
+                type="submit"
+                id="findBtn"
+                class="px-6 py-3 rounded-lg bg-accent text-white font-medium hover:bg-accent-dark transition-colors"
+            >Find video</button>
+        </form>
+
+        <!-- Message -->
+        <p id="message" class="hidden mt-4 text-sm px-4 py-3 rounded-lg" role="status"></p>
+
+        <!-- Video card -->
+        <section id="videoCard" class="hidden mt-8 bg-card border border-line rounded-xl overflow-hidden">
+            <div class="flex gap-4 p-4">
+                <img id="thumbnail" alt="" class="w-32 sm:w-40 aspect-video object-cover rounded-md bg-line shrink-0" />
+                <div class="min-w-0">
+                    <h2 id="videoTitle" class="font-medium leading-snug"></h2>
+                    <p id="videoNote" class="mt-1 text-sm text-muted"></p>
                 </div>
             </div>
 
-            <!-- Status Messages -->
-            <div id="error" class="hidden p-4 rounded-lg bg-red-500/10 border border-red-500/20 text-red-300">
-                <div class="flex items-center gap-2">
-                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                    </svg>
-                    <span id="error-message"></span>
-                </div>
-            </div>
-
-            <div id="success" class="hidden p-4 rounded-lg bg-green-500/10 border border-green-500/20 text-green-300">
-                <div class="flex items-center gap-2">
-                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
-                    </svg>
-                    <span id="success-message"></span>
-                </div>
-            </div>
-
-            <!-- Video Info Card -->
-            <div id="video-info" class="glass-effect rounded-lg p-6 shadow-lg hidden">
-                <div class="flex flex-col lg:flex-row gap-6">
-                    <div class="lg:w-1/3">
-                        <img id="thumbnail" class="w-full rounded-lg shadow-lg hover:shadow-xl transition-all duration-300 animate-float" />
-                    </div>
-                    <div class="lg:w-2/3 space-y-4">
-                        <h3 id="video-title" class="text-xl font-semibold leading-relaxed"></h3>
-                        <div class="flex items-center gap-2">
-                            <svg class="h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129"/>
-                            </svg>
-                            <span id="language-count" class="text-sm text-gray-400"></span>
-                        </div>
-                        <div id="language-badges" class="flex flex-wrap gap-2"></div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Language Selection -->
-            <div id="language-selection" class="glass-effect rounded-lg p-6 shadow-lg hidden">
-                <div class="space-y-4">
-                    <div class="flex items-center gap-2 mb-4">
-                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2H5a2 2 0 00-2-2z"/>
-                        </svg>
-                        <h2 class="text-xl font-semibold">Select Language & Get Transcript</h2>
-                    </div>
-                    <select id="languageSelect" class="w-full px-4 py-3 rounded-lg bg-white/10 border border-white/20 text-white focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
-                        <option value="">Choose a language...</option>
-                    </select>
-                    <button 
-                        onclick="fetchTranscript()" 
-                        id="fetchTranscriptBtn"
-                        class="w-full px-6 py-3 bg-white/10 border border-white/20 rounded-lg font-semibold hover:bg-white/20 hover:-translate-y-0.5 transition-all duration-300 flex items-center justify-center gap-2"
-                        disabled
-                    >
-                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                        </svg>
-                        Get Transcript
-                    </button>
-                </div>
-            </div>
-
-            <!-- Transcript Display -->
-            <div id="transcript-section" class="glass-effect rounded-lg p-6 shadow-lg hidden">
-                <div class="space-y-4">
-                    <div class="flex items-center gap-2 mb-4">
-                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                        </svg>
-                        <h2 class="text-xl font-semibold">Transcript</h2>
-                    </div>
-                    <textarea 
-                        id="transcript" 
-                        readonly 
-                        class="w-full min-h-[200px] px-4 py-3 rounded-lg bg-white/5 border border-white/20 text-white placeholder-gray-400 font-mono text-sm resize-none focus:outline-none"
-                        placeholder="Transcript will appear here..."
-                    ></textarea>
-                </div>
-            </div>
-
-            <!-- Summary Controls -->
-            <div id="summary-controls" class="glass-effect rounded-lg p-6 shadow-lg hidden">
-                <div class="space-y-4">
-                    <div class="flex items-center gap-2 mb-4">
-                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/>
-                        </svg>
-                        <h2 class="text-xl font-semibold">Generate Summary</h2>
-                    </div>
-                    <p class="text-gray-400 text-sm mb-4">Choose your preferred language for the AI-generated summary</p>
-                    <select id="summaryLanguageSelect" class="w-full px-4 py-3 rounded-lg bg-white/10 border border-white/20 text-white focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent mb-4">
-                        <option value="en">English</option>
-                        <option value="de">German (Deutsch)</option>
-                        <option value="fr">French (Français)</option>
-                        <option value="es">Spanish (Español)</option>
-                        <option value="ja">Japanese (日本語)</option>
-                        <option value="ko">Korean (한국어)</option>
+            <div class="border-t border-line p-4 grid gap-4 sm:grid-cols-2">
+                <label id="transcriptField" class="block text-sm">
+                    <span class="text-muted">Transcript language</span>
+                    <select id="languageSelect" class="mt-1 w-full px-3 py-2.5 rounded-lg bg-field border border-line focus:outline-none focus:border-accent"></select>
+                </label>
+                <label class="block text-sm">
+                    <span class="text-muted">Summary language</span>
+                    <select id="summaryLanguageSelect" class="mt-1 w-full px-3 py-2.5 rounded-lg bg-field border border-line focus:outline-none focus:border-accent">
                         <option value="original">Same as transcript</option>
+                        <option value="English">English</option>
+                        <option value="German">German</option>
+                        <option value="French">French</option>
+                        <option value="Spanish">Spanish</option>
+                        <option value="Japanese">Japanese</option>
+                        <option value="Korean">Korean</option>
                     </select>
-                    <button 
-                        onclick="generateSummary()" 
-                        id="generateSummaryBtn"
-                        class="w-full px-6 py-3 gradient-primary rounded-lg font-semibold hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300 flex items-center justify-center gap-2"
-                    >
-                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/>
-                        </svg>
-                        Generate Summary
-                    </button>
-                </div>
+                </label>
             </div>
 
-            <!-- Summary Display -->
-            <div id="summary-section" class="glass-effect rounded-lg p-6 shadow-lg hidden">
-                <div class="space-y-4">
-                    <div class="flex items-center gap-2 mb-4">
-                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/>
-                        </svg>
-                        <h2 class="text-xl font-semibold">AI Summary</h2>
-                    </div>
-                    <textarea 
-                        id="summary" 
-                        readonly 
-                        class="w-full min-h-[200px] px-4 py-3 rounded-lg bg-white/5 border border-white/20 text-white placeholder-gray-400 resize-none focus:outline-none"
-                        placeholder="Summary will appear here..."
-                    ></textarea>
-                </div>
+            <div class="px-4 pb-4">
+                <button
+                    id="summarizeBtn"
+                    class="w-full px-6 py-3 rounded-lg bg-accent text-white font-medium hover:bg-accent-dark transition-colors"
+                >Summarize</button>
             </div>
-        </div>
-    </div>
+        </section>
+
+        <!-- Summary -->
+        <section id="summarySection" class="hidden mt-8">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="font-serif text-xl font-semibold">Summary</h2>
+                <button id="copyBtn" class="text-sm text-muted hover:text-ink transition-colors">Copy</button>
+            </div>
+            <article id="summary" class="summary bg-card border border-line rounded-xl p-6"></article>
+
+            <details id="transcriptDetails" class="hidden mt-4 bg-card border border-line rounded-xl">
+                <summary class="cursor-pointer select-none px-5 py-3 text-sm text-muted hover:text-ink">Show transcript</summary>
+                <p id="transcript" class="px-5 pb-5 text-sm text-muted leading-relaxed max-h-80 overflow-y-auto whitespace-pre-wrap"></p>
+            </details>
+        </section>
+    </main>
 
     <script>
-        let currentVideoData = null;
+        const $ = (id) => document.getElementById(id);
+        let currentVideo = null;
+        let summaryRaw = '';
 
-        function resetUI() {
-            ['error', 'success', 'loading', 'video-info', 'language-selection', 
-             'transcript-section', 'summary-section', 'summary-controls'].forEach(id => {
-                document.getElementById(id).classList.add('hidden');
-            });
-            
-            document.getElementById('transcript').value = '';
-            document.getElementById('summary').value = '';
-            document.getElementById('languageSelect').innerHTML = '<option value="">Choose a language...</option>';
+        const languageNames = new Intl.DisplayNames(['en'], { type: 'language' });
+
+        // "pt-BR" -> "Brazilian Portuguese", "ko-orig" -> "Korean (auto-generated)"
+        function languageLabel(t) {
+            const base = t.language_code.replace(/-orig$/, '');
+            let name;
+            try { name = languageNames.of(base); } catch (e) { name = base; }
+            return t.auto_generated ? `${name || base} (auto-generated)` : (name || base);
         }
 
-        function showError(message) {
-            const errorDiv = document.getElementById('error');
-            document.getElementById('error-message').textContent = message;
-            errorDiv.classList.remove('hidden');
-            document.getElementById('success').classList.add('hidden');
+        function showMessage(text, kind) {
+            const el = $('message');
+            el.textContent = text;
+            el.className = 'mt-4 text-sm px-4 py-3 rounded-lg ' +
+                (kind === 'error' ? 'msg-error' : 'bg-card text-muted border border-line');
         }
+        function clearMessage() { $('message').className = 'hidden'; }
 
-        function showSuccess(message) {
-            const successDiv = document.getElementById('success');
-            document.getElementById('success-message').textContent = message;
-            successDiv.classList.remove('hidden');
-            document.getElementById('error').classList.add('hidden');
-        }
-
-        async function getAvailableTranscripts() {
-            resetUI();
-            
-            const url = document.getElementById('ytUrl').value.trim();
-            if (!url) {
-                showError('Please enter a YouTube URL or Video ID.');
-                return;
+        function renderSummary(streaming) {
+            const el = $('summary');
+            if (window.marked && window.DOMPurify) {
+                el.innerHTML = DOMPurify.sanitize(marked.parse(summaryRaw));
+            } else {
+                el.style.whiteSpace = 'pre-wrap';
+                el.textContent = summaryRaw;
             }
-            
-            document.getElementById('loading').classList.remove('hidden');
-            document.getElementById('getTranscriptsBtn').disabled = true;
-            
+            el.classList.toggle('cursor', !!streaming);
+        }
+
+        function resetResults() {
+            currentVideo = null;
+            summaryRaw = '';
+            ['videoCard', 'summarySection', 'transcriptDetails'].forEach(id => $(id).classList.add('hidden'));
+            $('summary').innerHTML = '';
+            $('transcript').textContent = '';
+            $('transcriptDetails').open = false;
+            clearMessage();
+        }
+
+        async function findVideo(e) {
+            e.preventDefault();
+            resetResults();
+
+            const url = $('ytUrl').value.trim();
+            if (!url) return showMessage('Paste a YouTube link first.', 'error');
+
+            const btn = $('findBtn');
+            btn.disabled = true;
+            btn.textContent = 'Looking…';
+
             try {
                 const resp = await fetch('/get_transcripts', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ url })
                 });
-                
                 const data = await resp.json();
-                
-                if (resp.status !== 200) {
-                    showError(data.error || 'An unknown error occurred.');
-                    return;
-                }
-                
-                currentVideoData = data;
-                
-                // Show video info
-                document.getElementById('thumbnail').src = data.thumbnail_url;
-                document.getElementById('video-title').textContent = data.title;
-                document.getElementById('language-count').textContent = 
-                    `${data.available_transcripts.length} language${data.available_transcripts.length !== 1 ? 's' : ''} available`;
-                
-                // Show language badges
-                const badgesContainer = document.getElementById('language-badges');
-                badgesContainer.innerHTML = '';
-                data.available_transcripts.slice(0, 6).forEach(transcript => {
-                    const badge = document.createElement('span');
-                    badge.className = 'px-2 py-1 text-xs rounded-full bg-white/10 border border-white/20';
-                    badge.textContent = `${transcript.language} (${transcript.language_code})`;
-                    badgesContainer.appendChild(badge);
+                if (!resp.ok) return showMessage(data.error || 'Something went wrong.', 'error');
+
+                currentVideo = data;
+                $('thumbnail').src = data.thumbnail_url || '';
+                $('videoTitle').textContent = data.title;
+
+                const select = $('languageSelect');
+                select.innerHTML = '';
+                data.available_transcripts.forEach(t => {
+                    const opt = document.createElement('option');
+                    opt.value = t.language_code;
+                    opt.textContent = languageLabel(t);
+                    select.appendChild(opt);
                 });
-                
-                if (data.available_transcripts.length > 6) {
-                    const moreBadge = document.createElement('span');
-                    moreBadge.className = 'px-2 py-1 text-xs rounded-full bg-white/10 border border-white/20';
-                    moreBadge.textContent = `+${data.available_transcripts.length - 6} more`;
-                    badgesContainer.appendChild(moreBadge);
+
+                const hasTranscript = data.available_transcripts.length > 0;
+                $('transcriptField').classList.toggle('hidden', !hasTranscript);
+                $('videoNote').textContent = hasTranscript
+                    ? ''
+                    : 'No transcript available. The video will be analyzed directly.';
+
+                if (hasTranscript) {
+                    // Prefer an English transcript when there is one
+                    const en = data.available_transcripts.find(t => t.language_code.split('-')[0] === 'en');
+                    if (en) select.value = en.language_code;
                 }
-                
-                // Populate language select
-                const languageSelect = document.getElementById('languageSelect');
-                languageSelect.innerHTML = '<option value="">Choose a language...</option>';
-                data.available_transcripts.forEach(transcript => {
-                    const option = document.createElement('option');
-                    option.value = transcript.language_code;
-                    option.textContent = `${transcript.language} (${transcript.language_code})`;
-                    languageSelect.appendChild(option);
-                });
-                
-                document.getElementById('video-info').classList.remove('hidden');
-                document.getElementById('language-selection').classList.remove('hidden');
-                showSuccess(`Found ${data.available_transcripts.length} working transcript(s)!`);
-                
-            } catch (e) {
-                showError('Network error: ' + e.message);
-            } finally {
-                document.getElementById('loading').classList.add('hidden');
-                document.getElementById('getTranscriptsBtn').disabled = false;
-            }
-        }
-        
-        async function fetchTranscript() {
-            const languageCode = document.getElementById('languageSelect').value;
-            if (!languageCode) {
-                showError('Please select a language.');
-                return;
-            }
-            
-            const btn = document.getElementById('fetchTranscriptBtn');
-            btn.disabled = true;
-            btn.innerHTML = `
-                <svg class="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                </svg>
-                Fetching transcript...
-            `;
-            
-            try {
-                const resp = await fetch('/transcript', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ 
-                        url: document.getElementById('ytUrl').value,
-                        language_code: languageCode 
-                    })
-                });
-                
-                const data = await resp.json();
-                
-                if (resp.status !== 200) {
-                    showError(data.error || 'Failed to fetch transcript.');
-                    return;
-                }
-                
-                document.getElementById('transcript').value = data.transcript;
-                document.getElementById('transcript-section').classList.remove('hidden');
-                document.getElementById('summary-controls').classList.remove('hidden');
-                showSuccess('Transcript fetched successfully! Ready to summarize.');
- 
-            } catch (e) {
-                showError('Error: ' + e.message);
+                // Default summary language: same as the transcript (or the video itself)
+                const sameOpt = $('summaryLanguageSelect').querySelector('option[value="original"]');
+                sameOpt.textContent = hasTranscript ? 'Same as transcript' : 'Same as video';
+                $('summaryLanguageSelect').value = 'original';
+                $('videoCard').classList.remove('hidden');
+            } catch (err) {
+                showMessage('Network error: ' + err.message, 'error');
             } finally {
                 btn.disabled = false;
-                btn.innerHTML = `
-                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                    </svg>
-                    Get Transcript
-                `;
+                btn.textContent = 'Find video';
             }
         }
 
-        async function generateSummary() {
-            const transcriptText = document.getElementById('transcript').value;
-            if (!transcriptText) {
-                showError('Please fetch a transcript first.');
-                return;
+        async function streamSummary(endpoint, body) {
+            const resp = await fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            if (!resp.ok) {
+                const err = await resp.json().catch(() => ({}));
+                throw new Error(err.error || 'Could not start the summary.');
             }
 
-            let summaryLang = document.getElementById('summaryLanguageSelect').value;
+            const reader = resp.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+
+            const handle = (line) => {
+                if (!line.trim()) return;
+                const obj = JSON.parse(line);
+                if (obj.error) throw new Error(obj.error);
+                if (obj.summary_chunk) {
+                    summaryRaw += obj.summary_chunk;
+                    renderSummary(true);
+                }
+            };
+
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop();           // keep any partial line for the next read
+                lines.forEach(handle);
+            }
+            handle(buffer);
+        }
+
+        async function summarize() {
+            if (!currentVideo) return;
+            clearMessage();
+
+            const url = $('ytUrl').value.trim();
+            const videoMode = currentVideo.available_transcripts.length === 0;
+            const langCode = $('languageSelect').value;
+            let summaryLang = $('summaryLanguageSelect').value;
             if (summaryLang === 'original') {
-                summaryLang = document.getElementById('languageSelect').value;
+                summaryLang = videoMode ? "the video's original language"
+                    : languageLabel(currentVideo.available_transcripts.find(t => t.language_code === langCode)).replace(' (auto-generated)', '');
             }
 
-            const btn = document.getElementById('generateSummaryBtn');
+            const btn = $('summarizeBtn');
             btn.disabled = true;
-            btn.innerHTML = `
-                <svg class="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                </svg>
-                Generating summary...
-            `;
+            summaryRaw = '';
+            $('summary').innerHTML = '';
+            $('transcriptDetails').classList.add('hidden');
 
             try {
-                const resp = await fetch('/summarize_stream', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ 
-                        text: transcriptText,
-                        summary_language: summaryLang 
-                    })
-                });
+                if (videoMode) {
+                    btn.textContent = 'Summarizing…';
+                    $('summarySection').classList.remove('hidden');
+                    await streamSummary('/summarize_video_stream', { url, summary_language: summaryLang });
+                } else {
+                    btn.textContent = 'Fetching transcript…';
+                    const tr = await fetch('/transcript', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ url, language_code: langCode })
+                    });
+                    const trData = await tr.json();
+                    if (!tr.ok) throw new Error(trData.error || 'Could not fetch the transcript.');
 
-                if (resp.status !== 200) {
-                    const errorData = await resp.json();
-                    showError(errorData.error || 'Failed to start summary stream.');
-                    return;
+                    $('transcript').textContent = trData.transcript;
+                    $('transcriptDetails').classList.remove('hidden');
+
+                    btn.textContent = 'Summarizing…';
+                    $('summarySection').classList.remove('hidden');
+                    await streamSummary('/summarize_stream', { text: trData.transcript, summary_language: summaryLang });
                 }
-
-                const reader = resp.body.getReader();
-                const decoder = new TextDecoder();
-                
-                document.getElementById('summary-section').classList.remove('hidden');
-                const summaryTextarea = document.getElementById('summary');
-                summaryTextarea.value = '';
-
-                while (true) {
-                    const { value, done } = await reader.read();
-                    if (done) break;
-                    
-                    const chunk = decoder.decode(value, { stream: true });
-                    const lines = chunk.split('\n').filter(l => l.trim());
-                    
-                    for (const line of lines) {
-                        try {
-                            const obj = JSON.parse(line);
-                            if (obj.summary_chunk) {
-                                summaryTextarea.value += obj.summary_chunk;
-                            } else if (obj.error) {
-                                showError('An error occurred during summarization: ' + obj.error);
-                            }
-                        } catch (e) {
-                            console.error("Failed to parse stream chunk:", line, e);
-                        }
-                    }
-                }
-
-                showSuccess('Summary generated successfully!');
-
-            } catch (e) {
-                showError('A network error occurred: ' + e.message);
+                renderSummary(false);
+            } catch (err) {
+                renderSummary(false);
+                if (!summaryRaw) $('summarySection').classList.add('hidden');
+                showMessage(err.message, 'error');
             } finally {
                 btn.disabled = false;
-                btn.innerHTML = `
-                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/>
-                    </svg>
-                    Generate Summary
-                `;
+                btn.textContent = 'Summarize';
             }
         }
-        
-        // Event Listeners
-        document.getElementById('ytUrl').addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                getAvailableTranscripts();
+
+        async function copySummary() {
+            try {
+                await navigator.clipboard.writeText(summaryRaw);
+                $('copyBtn').textContent = 'Copied';
+                setTimeout(() => { $('copyBtn').textContent = 'Copy'; }, 1500);
+            } catch (e) {
+                showMessage('Could not copy to the clipboard.', 'error');
             }
+        }
+
+        function applyTheme(theme) {
+            document.documentElement.dataset.theme = theme;
+            $('iconMoon').classList.toggle('hidden', theme === 'dark');
+            $('iconSun').classList.toggle('hidden', theme !== 'dark');
+        }
+        applyTheme(document.documentElement.dataset.theme);
+        $('themeBtn').addEventListener('click', () => {
+            const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+            localStorage.setItem('theme', next);
+            applyTheme(next);
         });
-        
-        document.getElementById('languageSelect').addEventListener('change', () => {
-            const hasLanguage = !!document.getElementById('languageSelect').value;
-            document.getElementById('fetchTranscriptBtn').disabled = !hasLanguage;
-        });
+
+        $('urlForm').addEventListener('submit', findVideo);
+        $('summarizeBtn').addEventListener('click', summarize);
+        $('copyBtn').addEventListener('click', copySummary);
     </script>
 </body>
 </html>

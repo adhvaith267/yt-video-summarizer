@@ -1,4 +1,6 @@
+import os
 import logging
+from dotenv import load_dotenv
 from flask import Flask
 from routes.main import main_routes
 
@@ -17,13 +19,11 @@ def create_app():
     logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
     # Initialize Gemini API
-    try:
-        logging.info("Gemini API configured successfully.")
-    except ValueError as e:
-        logging.critical(f"Failed to configure Gemini API: {e}")
-        # In a real-world scenario, you might exit or handle this more gracefully
-        # For this app, we'll let it raise the error to alert the user.
-        raise
+    load_dotenv()
+    if not os.getenv("GEMINI_API_KEY"):
+        logging.warning("GEMINI_API_KEY is not set; summaries will fail until it is added to .env.")
+    else:
+        logging.info("Gemini API key found.")
 
     # Create and configure the Flask app
     app = Flask(__name__)
@@ -38,4 +38,4 @@ if __name__ == '__main__':
     app = create_app()
     # Run the app in debug mode
     # For production, use a proper WSGI server like Gunicorn or Waitress
-    app.run(debug=True)
+    app.run(debug=True, port=int(os.getenv("PORT", 5000)))
