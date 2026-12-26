@@ -7,7 +7,6 @@ Paste a YouTube link and get a clear summary in your language, powered by Google
 [![Python](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
 [![Flask](https://img.shields.io/badge/Flask-black.svg)](https://flask.palletsprojects.com/)
 [![Gemini](https://img.shields.io/badge/AI-Google%20Gemini-4285F4.svg)](https://aistudio.google.com/)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 </div>
 
@@ -99,10 +98,5 @@ Open http://localhost:5000. To use another port, set `PORT`, for example `PORT=5
 ├── templates/
 │   └── index.html         # Frontend (HTML, CSS and JavaScript)
 ├── requirements.txt
-├── CONTRIBUTING.md
 └── README.md
 ```
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md).
